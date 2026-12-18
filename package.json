@@ -7,7 +7,11 @@
         "node": "26.x"
     },
     "scripts": {
-        "start": "node server.js"
+        "start": "node server.js",
+        "test": "node --check server.js && node --test"
+    },
+    "overrides": {
+        "qs": "6.17.1"
     },
     "dependencies": {
         "express": "^5.3.0",

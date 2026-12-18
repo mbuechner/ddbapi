@@ -1,0 +1,39 @@
+name: DDBapi
+on:
+  pull_request:
+    branches: [master]
+  merge_group:
+  push:
+    branches: [master]
+  schedule:
+    - cron: '17 8 * * *'
+      timezone: Europe/Berlin
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: Optional historical sha256 digest to scan without publishing
+        type: string
+        required: false
+
+permissions: {}
+jobs:
+  ddbapi:
+    name: ddbapi
+    uses: mbuechner/digestwerk/.github/workflows/delivery.yml@56b281c21174a277294ab227e365f2c596605792
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      issues: write
+    with:
+      service: ddbapi
+      context: '.'
+      test_command: |
+        builder=$(awk '/^FROM / {print $2; exit}' Dockerfile)
+        docker run --rm --platform linux/amd64 -v "$PWD:/app" -w /app "$builder" \
+          sh -ec 'npm ci --ignore-scripts --no-audit --no-fund && npm test'
+      port: 8080
+      ready_path: /health
+      app_purl: 'pkg:npm/swagger-ui-dist@'
+      audit_digest: ${{ inputs.digest || '' }}
+      registry_only: true
