@@ -1,48 +1,63 @@
-[![Docker](https://github.com/mbuechner/ddbapi/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/mbuechner/ddbapi/actions/workflows/docker-publish.yml)
+[![DDBapi](https://github.com/mbuechner/ddbapi/actions/workflows/ddbapi.yml/badge.svg)](https://github.com/mbuechner/ddbapi/actions/workflows/ddbapi.yml)
 
 # DDBapi — API Documentation
-Documentation of the API of the Deutsche Digitale Bibliothek (DDB). This project serves a customized Swagger UI that can be run as a container or locally.
 
-**Quick Start**
-- **Pull image**: `docker pull ghcr.io/mbuechner/ddbapi:latest`
-- **Run container**: `docker run -d -p 8080:8080 ghcr.io/mbuechner/ddbapi:latest` then open `http://localhost:8080`.
-- **Run locally**:
+One Express service serves the customized Swagger UI for the Deutsche Digitale Bibliothek. Open `http://localhost:8080/`. Readiness is `GET /health` (HTTP 200, `OK`).
 
 ```bash
-npm ci
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/mbuechner/ddbapi/ddbapi:verified
+# In another terminal
+curl -fsS http://127.0.0.1:8080/health
+```
+
+For development use Node.js 26 and npm with the committed `package-lock.json`. The tests start the service on port 8080 and check readiness, UI assets and proxy redirects.
+
+```bash
+npm ci --ignore-scripts
+npm test
+docker build --platform linux/amd64 -t ddbapi .
 npm start
 ```
 
-Use Node.js 26 LTS. Open `http://localhost:8080` to view the Swagger UI.
+## Delivery and evidence
 
-**Build (local)**
-- **Build image**: `docker build -t ddbapi .`
-- **Run locally**: `docker run -d -p 8080:8080 ddbapi`
-
-## Container releases
-
-- Stable releases with the [Docker workflow](.github/workflows/docker-publish.yml) queue a run on `master`. For manual runs, choose `master` and optionally set `release_tag`. Builds use the tagged source and Dockerfile.
-- Daily at 08:17 Europe/Berlin, rebuild `linux/amd64` on a changed release commit, changed base digest, or missing version tag. Otherwise rescan the published digest.
-- HTTP probe → CVE scan (image + SBOM if present) → Cosign → GHCR version tag. The maintained release also gets `latest` and `tagged`.
-
-`CONTAINER_RELEASE_TAG` pins a release instead of the latest stable one. `CONTAINER_HTTP_PATH` overrides `/`.
-
-**Base path / OpenShift route**
-- Set `BASE_PATH` if the app is exposed under a path prefix without backend rewrite (example: `BASE_PATH=/app/ddbapi`).
-- `BASE_PATH` is normalized automatically, so all of these values are equivalent: `app/ddbapi`, `/app/ddbapi`, `/app/ddbapi/`.
-- The app remains available at `/` as well, which keeps compatibility with OpenShift routes using `haproxy.router.openshift.io/rewrite-target: /`.
-- Entry URLs without trailing slash are redirected to the canonical slash form (HTTP 308), so both `/app/ddbapi` and `/app/ddbapi/` work reliably.
-
-Examples:
+[Renovate](renovate.json) uses the [shared preset](https://github.com/mbuechner/digestwerk/blob/main/default.json). The npm override lets Renovate track Express's transitive `qs` patch separately. The self-hosted runner used manual merges after `ddbapi / checks` and GitGuardian passed. Keep majors for review. Recurring runs, branch protection and repository auto-merge remain open. Until checks are enforced, run with `RENOVATE_TOKEN` set and auto-merge disabled.
 
 ```bash
-# No path rewrite at proxy/route
-docker run -d -p 8080:8080 -e BASE_PATH=/app/ddbapi ghcr.io/mbuechner/ddbapi:latest
-
-# With OpenShift rewrite-target: / (BASE_PATH can stay unset)
-docker run -d -p 8080:8080 ghcr.io/mbuechner/ddbapi:latest
+RENOVATE_CONFIG='{"force":{"automerge":false}}' renovate mbuechner/ddbapi
 ```
 
-**Troubleshooting**
-- If `npm start` fails, verify that `npm ci` completed and port `8080` is free.
-- If external OpenAPI URLs fail to load in the browser, the target server may block cross-origin requests (CORS).
+[Digestwerk](.github/workflows/ddbapi.yml) publishes `ddbapi-<commit>` from `master` and builds the tagged root context for `linux/amd64`. It reuses `candidate-<commit>` on retries and daily at 08:17 Europe/Berlin. Syft must find Swagger UI and OS packages. Trivy blocks CRITICAL and fixable HIGH findings. A new `verified` digest requires an anonymous pull, read-only HTTP smoke test and verified Cosign image signature and CycloneDX attestation. The old `ghcr.io/mbuechner/ddbapi:latest` is no longer updated.
+
+| Check on 2026-12-18 | Result |
+| --- | --- |
+| [Initial release](https://github.com/mbuechner/ddbapi/actions/runs/50256401502) | `sha256:8fb1d966491ebc26c3f5bf37273c5eb91c2f517e895da60ea3f3a5d28a4c861b` |
+| [Node base only #5](https://github.com/mbuechner/ddbapi/pull/5) | [One build](https://github.com/mbuechner/ddbapi/actions/runs/50256800584), [zero builds on rescan](https://github.com/mbuechner/ddbapi/actions/runs/50256947982), both `sha256:35122961c7a99bbaeaeec45d971f94c46932a6741bcb18b351f4156f4aea1182` |
+| [Renovate #6](https://github.com/mbuechner/ddbapi/pull/6) → [published release](https://github.com/mbuechner/ddbapi/releases/tag/ddbapi-ad4cf01ac2a7d6d0aa47b7e17ecbcd9ad45cdcc2) → [signed patch](https://github.com/mbuechner/ddbapi/actions/runs/50257309661) | `qs` 6.17.1 → 6.17.2, 82 npm and 19 Alpine packages, zero Trivy findings. Patch digest below. |
+| [Isolated Podman drill](https://github.com/mbuechner/ddbapi/actions/runs/50257693543) | Three identical HIGH fixtures, one in-memory incident, local `rolling` stayed on the base build. After patch promotion a bad readiness path triggered rollback to the patch. Pod `imageID` matched its manifest config `sha256:6d60fd0bb7bc5732a2738117219309bb14eab5d2089a0ddea08df17c1694ed3c`, HTTP 200. Retry skipped the withdrawn image. |
+
+Recheck the historical patch with Bash, Cosign 3 and GitHub CLI. The scan-only run leaves tags untouched. Run artifacts include the inventory and Trivy report for 30 days.
+
+```bash
+digest=sha256:6e3dd0891f44f6d884d2b996ec5803229f149b32dc8d6ee66da66b673a9fac4c
+image=ghcr.io/mbuechner/ddbapi/ddbapi@$digest
+identity=(--certificate-identity https://github.com/mbuechner/digestwerk/.github/workflows/delivery.yml@56b281c21174a277294ab227e365f2c596605792
+          --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          --certificate-github-workflow-repository mbuechner/ddbapi)
+cosign verify "${identity[@]}" "$image"
+cosign verify-attestation "${identity[@]}" --type cyclonedx "$image"
+gh workflow run ddbapi.yml --ref master -f digest="$digest"
+gh workflow run rollback.yml --ref master
+```
+
+No approved test namespace was available. Live delivery ends at GHCR. OpenShift ImageStream import, deployment trigger, cluster rollback and live pod `imageID` remain untested.
+
+## Base path / OpenShift route
+
+Set `BASE_PATH=/app/ddbapi` when the proxy keeps that prefix. The service normalizes surrounding slashes, redirects the entry URL to its trailing-slash form (308) and keeps root routes available for proxies rewriting to `/`.
+
+```bash
+docker run --rm -p 127.0.0.1:8080:8080 -e BASE_PATH=/app/ddbapi ghcr.io/mbuechner/ddbapi/ddbapi:verified
+```
+
+If external OpenAPI URLs fail to load in the browser, check the target server's CORS settings.

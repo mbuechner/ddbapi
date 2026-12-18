@@ -1,0 +1,36 @@
+name: DDBapi rollback drill
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/rollback.yml
+      - .github/scripts/rollback.py
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mbuechner/digestwerk
+          ref: 56b281c21174a277294ab227e365f2c596605792
+          path: platform
+          persist-credentials: false
+      - uses: regclient/actions/regctl-installer@dd58ad94f76adb73d8ac1bf75ed25f01545d5b32 # v0.2.0
+        with:
+          release: v0.12.0
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Verify the two signed releases and exercise rollback in an isolated Podman pod
+        env:
+          PYTHONPATH: ${{ github.workspace }}/platform
+          SIGNER_WORKFLOW: mbuechner/digestwerk/.github/workflows/delivery.yml@56b281c21174a277294ab227e365f2c596605792
+          BASE: sha256:35122961c7a99bbaeaeec45d971f94c46932a6741bcb18b351f4156f4aea1182
+          PATCH: sha256:6e3dd0891f44f6d884d2b996ec5803229f149b32dc8d6ee66da66b673a9fac4c
+        run: python -u .github/scripts/rollback.py
