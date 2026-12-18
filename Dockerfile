@@ -1,40 +1,16 @@
-FROM node:26-alpine AS dependencies
+FROM docker.io/library/node:26-alpine@sha256:25b52ad77df41b7b108d3d08aa9ec25a82293c9a150f16498ed35c5e8eed1f0b AS dependencies
 
 WORKDIR /usr/src/app
-ARG SOURCE_DATE_EPOCH
-
-# Install the locked production dependencies and record their installed inventory.
 COPY package.json package-lock.json ./
-RUN <<'BUILD'
-set -eu
-SCARF_ANALYTICS=false npm ci --omit=dev --no-audit --no-fund --cache /tmp/npm-cache
-npm sbom --omit=dev --sbom-format=cyclonedx --cache /tmp/npm-cache > sbom.cdx.json
-node <<'NODE'
-const fs = require('node:fs');
-const path = 'sbom.cdx.json';
-const sbom = JSON.parse(fs.readFileSync(path, 'utf8'));
-const epoch = process.env.SOURCE_DATE_EPOCH;
-
-delete sbom.serialNumber;
-if (epoch) {
-    sbom.metadata.timestamp = new Date(Number(epoch) * 1000).toISOString();
-} else {
-    delete sbom.metadata.timestamp;
-}
-
-fs.writeFileSync(path, `${JSON.stringify(sbom, null, 2)}\n`);
-NODE
-rm -rf /tmp/npm-cache
-BUILD
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
 COPY server.js ./
 COPY images/ ./images/
 COPY public/ ./public/
 COPY scripts/ ./scripts/
 
-FROM alpine:3
+FROM docker.io/library/alpine:3@sha256:4982316723c1242097cdb63f1362899011d8f95168da8a619a774453b7d9e1c1
 LABEL maintainer="Michael Büchner <m.buechner@dnb.de>"
-ARG SOURCE_DATE_EPOCH
 
 WORKDIR /usr/src/app
 RUN apk upgrade --no-cache \
