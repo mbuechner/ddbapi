@@ -1,4 +1,4 @@
-FROM docker.io/library/node:26-alpine@sha256:25b52ad77df41b7b108d3d08aa9ec25a82293c9a150f16498ed35c5e8eed1f0b AS dependencies
+FROM docker.io/library/node:26-alpine@sha256:01355dab29982267565decbea1a3aa4a033dc5ab3452ad4df1fe412562b4bbbf AS dependencies
 
 WORKDIR /usr/src/app
 COPY package.json package-lock.json ./
